@@ -1,0 +1,2149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPINDLE — Build &amp; Play Your Own Album</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+<style>
+/* ==========================================================================
+   0. RESET
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body, h1, h2, h3, p, ul, ol, figure, form, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+img { max-width: 100%; display: block; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+
+/* ==========================================================================
+   1. DESIGN TOKENS
+   A dark, warm "hardware tape-deck" console: brushed charcoal panels,
+   amber VU-meter accent, teal for wet/effect signal, cream for labels.
+   ========================================================================== */
+:root{
+  --bg:            #131210;
+  --bg-grain:      #17150f;
+  --panel:         #1e1c17;
+  --panel-raised:  #262319;
+  --panel-line:    rgba(232,163,61,0.14);
+  --cream:         #ECE3D2;
+  --cream-dim:     #9c9483;
+  --amber:         #E8A33D;
+  --amber-bright:  #FFC266;
+  --teal:          #4FB3AB;
+  --danger:        #D9634B;
+  --on-accent:     #221a0c;
+  --glow-color:    rgba(232,163,61,0.05);
+  --grain-opacity: 0.012;
+  --viz-primary:   #E8A33D;
+  --viz-secondary: #FFC266;
+  --radius-sm:     6px;
+  --radius:        12px;
+  --radius-lg:     18px;
+  --shadow-well:   inset 0 2px 6px rgba(0,0,0,.55), inset 0 -1px 0 rgba(255,255,255,.03);
+  --shadow-raise:  0 6px 16px rgba(0,0,0,.4);
+  --font-display:  'Syne', sans-serif;
+  --font-mono:     'Space Mono', monospace;
+  --dur:           .2s;
+}
+
+@media (prefers-reduced-motion: reduce){
+  *, *::before, *::after{ animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* ==========================================================================
+   2. BASE
+   ========================================================================== */
+body{
+  background:
+    radial-gradient(ellipse at top, var(--glow-color), transparent 55%),
+    repeating-linear-gradient(180deg, rgba(255,255,255,var(--grain-opacity)) 0px, rgba(255,255,255,var(--grain-opacity)) 1px, transparent 1px, transparent 3px),
+    var(--bg);
+  color: var(--cream);
+  font-family: var(--font-mono);
+  min-height: 100vh;
+  line-height: 1.5;
+  transition: background-color var(--dur), color var(--dur);
+}
+
+.visually-hidden{
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+:focus-visible{
+  outline: 2px solid var(--amber-bright);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ==========================================================================
+   3. APP SHELL
+   ========================================================================== */
+.app{
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 16px 80px;
+}
+
+.masthead{
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 22px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--panel-line);
+}
+.masthead .reel-mark{
+  font-size: 1.4rem;
+  color: var(--amber);
+}
+.masthead h1{
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.4rem, 4vw, 1.9rem);
+  letter-spacing: 0.04em;
+}
+.masthead-right{
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.masthead .tagline{
+  font-size: 0.72rem;
+  color: var(--cream-dim);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  display: none;
+}
+@media (min-width: 560px){
+  .masthead .tagline{ display: block; }
+}
+
+.lang-switch{
+  display: flex;
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.lang-btn{
+  background: var(--panel);
+  border: none;
+  color: var(--cream-dim);
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: .04em;
+  transition: background var(--dur), color var(--dur);
+}
+.lang-btn + .lang-btn{ border-left: 1px solid var(--panel-line); }
+.lang-btn:hover{ color: var(--cream); }
+.lang-btn[aria-pressed="true"]{
+  background: var(--amber);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+/* Toast / status messages */
+#toast-region{
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(92vw, 420px);
+  pointer-events: none;
+}
+.toast{
+  font-size: 0.8rem;
+  background: var(--panel-raised);
+  border: 1px solid var(--panel-line);
+  border-left: 3px solid var(--amber);
+  color: var(--cream);
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-raise);
+  animation: toast-in .18s ease-out;
+}
+.toast.error{ border-left-color: var(--danger); }
+@keyframes toast-in{ from{ opacity:0; transform: translateY(-6px);} to{ opacity:1; transform: translateY(0);} }
+
+/* ==========================================================================
+   4. STUDIO — rack header
+   ========================================================================== */
+.rack-header{
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 18px;
+  display: grid;
+  gap: 14px;
+}
+.field-label{
+  display: block;
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+.text-input{
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--panel-line);
+  box-shadow: var(--shadow-well);
+  color: var(--cream);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur);
+}
+.text-input:hover, .text-input:focus{ border-color: var(--amber); }
+
+.rack-actions{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn{
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel-raised);
+  border: 1px solid var(--panel-line);
+  color: var(--cream);
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  box-shadow: var(--shadow-raise);
+  transition: transform var(--dur), border-color var(--dur), color var(--dur);
+}
+.btn:hover{ border-color: var(--amber); color: var(--amber-bright); }
+.btn:active{ transform: translateY(1px); }
+.btn-primary{
+  background: linear-gradient(180deg, var(--amber-bright), var(--amber));
+  color: var(--on-accent);
+  border-color: transparent;
+  font-weight: 700;
+}
+.btn-primary:hover{ color: var(--on-accent); filter: brightness(1.06); }
+.btn-ghost{ background: transparent; box-shadow: none; }
+.btn-danger:hover{ border-color: var(--danger); color: var(--danger); }
+.btn[disabled]{ opacity: .4; cursor: not-allowed; transform: none; }
+
+/* ---- Appearance / theme editor ---- */
+.appearance-panel{
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-sm);
+  background: var(--panel-raised);
+}
+.appearance-panel > summary{
+  list-style: none;
+  cursor: pointer;
+  padding: 9px 14px;
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cream);
+  transition: color var(--dur);
+}
+.appearance-panel > summary::-webkit-details-marker{ display: none; }
+.appearance-panel > summary:hover{ color: var(--amber-bright); }
+.appearance-panel > summary::after{
+  content: "\f107";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  margin-left: auto;
+  transition: transform var(--dur);
+}
+.appearance-panel[open] > summary::after{ transform: rotate(180deg); }
+.appearance-body{
+  padding: 14px;
+  border-top: 1px solid var(--panel-line);
+  display: grid;
+  gap: 14px;
+}
+.theme-family-row{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.theme-family-btn{
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  color: var(--cream-dim);
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  letter-spacing: .03em;
+  transition: border-color var(--dur), color var(--dur);
+}
+.theme-family-btn:hover{ color: var(--cream); }
+.theme-family-btn[aria-pressed="true"]{
+  border-color: var(--amber);
+  color: var(--amber-bright);
+}
+.variant-row{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.variant-swatch{
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  position: relative;
+  box-shadow: var(--shadow-raise);
+  transition: transform var(--dur), border-color var(--dur);
+}
+.variant-swatch:hover{ transform: scale(1.06); }
+.variant-swatch[aria-pressed="true"]{ border-color: var(--cream); }
+.variant-swatch[aria-pressed="true"]::after{
+  content: "\f00c";
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.7rem;
+  color: rgba(255,255,255,.9);
+  text-shadow: 0 1px 3px rgba(0,0,0,.6);
+}
+.variant-name{
+  font-size: 0.6rem;
+  color: var(--cream-dim);
+  display: block;
+  text-align: center;
+  margin-top: 4px;
+}
+.variant-cell{ text-align: center; }
+
+.checkbox-row{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--cream-dim);
+}
+.checkbox-row input[type="checkbox"]{
+  width: 16px; height: 16px;
+  accent-color: var(--amber);
+}
+
+select.text-input{
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23E8A33D'%3E%3Cpath d='M5 7l5 5 5-5z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 32px;
+}
+
+/* ==========================================================================
+   5. STUDIO — add track panel
+   ========================================================================== */
+.add-song-panel{
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 22px;
+  display: grid;
+  gap: 14px;
+}
+.add-song-panel h2{
+  font-family: var(--font-display);
+  font-size: 1rem;
+  color: var(--amber-bright);
+}
+.form-grid{
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 640px){
+  .form-grid{ grid-template-columns: 1fr 1fr; }
+  .form-grid .span-2{ grid-column: 1 / -1; }
+}
+.file-drop{
+  border: 1px dashed var(--panel-line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--cream-dim);
+}
+.file-drop input{ font-size: 0.72rem; max-width: 100%; }
+.file-drop i{ color: var(--amber); }
+
+/* ==========================================================================
+   6. STUDIO — track list ("channel strips")
+   ========================================================================== */
+.track-list{ display: grid; gap: 10px; }
+.empty-state{
+  text-align: center;
+  color: var(--cream-dim);
+  padding: 34px 12px;
+  border: 1px dashed var(--panel-line);
+  border-radius: var(--radius);
+  font-size: 0.82rem;
+}
+.empty-state i{ font-size: 1.4rem; color: var(--amber); display:block; margin-bottom: 8px; }
+
+.track{
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.track-row{
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+.track-thumb{
+  width: 46px; height: 46px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  border: 1px solid var(--panel-line);
+  flex-shrink: 0;
+}
+.track-meta{ min-width: 0; flex: 1; }
+.track-name{
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.92rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.track-artist{
+  font-size: 0.72rem;
+  color: var(--cream-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.track-tags{
+  font-size: 0.62rem;
+  color: var(--teal);
+  letter-spacing: .04em;
+  margin-top: 2px;
+}
+.track-controls{
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.icon-btn{
+  width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--panel-raised);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  transition: border-color var(--dur), color var(--dur);
+}
+.icon-btn:hover{ border-color: var(--amber); color: var(--amber-bright); }
+.icon-btn.is-active{ color: var(--bg); background: var(--amber); border-color: var(--amber); }
+
+.track-edit{
+  border-top: 1px solid var(--panel-line);
+  padding: 14px 12px 16px;
+  background: var(--panel-raised);
+  display: grid;
+  gap: 14px;
+}
+.track-edit .form-grid{ grid-template-columns: 1fr; }
+@media (min-width: 520px){
+  .track-edit .form-grid{ grid-template-columns: 1fr 1fr; }
+}
+
+.fader{ display: grid; gap: 6px; }
+.fader-label{
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cream-dim);
+}
+.fader-label output{ color: var(--amber-bright); font-weight: 700; }
+
+/* range slider — styled like a mixing-console fader */
+input[type=range]{
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255,255,255,.08);
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance: none;
+  width: 15px; height: 15px;
+  border-radius: 4px;
+  background: var(--amber-bright);
+  border: 1px solid rgba(0,0,0,.4);
+  box-shadow: 0 0 8px rgba(232,163,61,.55);
+  margin-top: -4.5px;
+}
+input[type=range]::-moz-range-thumb{
+  width: 15px; height: 15px;
+  border-radius: 4px;
+  background: var(--amber-bright);
+  border: 1px solid rgba(0,0,0,.4);
+  box-shadow: 0 0 8px rgba(232,163,61,.55);
+}
+input[type=range]::-moz-range-track{
+  height: 6px; border-radius: 3px; background: transparent;
+}
+
+/* ==========================================================================
+   7. PLAYER MODE
+   ========================================================================== */
+#player{ padding-top: 4px; }
+.deck{
+  max-width: 420px;
+  margin: 10px auto 0;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: var(--radius-lg);
+  padding: 26px 22px 22px;
+  box-shadow: var(--shadow-raise);
+  text-align: center;
+}
+.art-frame{
+  width: min(70vw, 260px);
+  height: min(70vw, 260px);
+  margin: 0 auto 18px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg);
+  box-shadow: var(--shadow-well), 0 10px 30px rgba(0,0,0,.5);
+  border: 1px solid var(--panel-line);
+  position: relative;
+}
+.art-frame img{ width: 100%; height: 100%; object-fit: cover; }
+
+#visualizer{
+  display: block;
+  width: 100%;
+  height: 46px;
+  margin: 4px auto 4px;
+  border-radius: var(--radius-sm);
+  transition: height var(--dur);
+}
+#visualizer.viz-tall{ height: 160px; }
+
+.viz-picker{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.viz-picker label{
+  font-size: 0.62rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--cream-dim);
+}
+.viz-picker select{
+  width: auto;
+  padding: 6px 28px 6px 10px;
+  font-size: 0.7rem;
+}
+
+.now-playing-name{
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.3rem;
+  letter-spacing: .01em;
+}
+.now-playing-artist{
+  color: var(--amber);
+  font-size: 0.82rem;
+  letter-spacing: .04em;
+  margin-top: 4px;
+  margin-bottom: 20px;
+}
+
+.timeline{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.timeline input[type=range]{ flex: 1; }
+.time-label{
+  font-size: 0.68rem;
+  color: var(--cream-dim);
+  min-width: 34px;
+}
+
+.transport{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.transport-btn{
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  background: var(--panel-raised);
+  border: 1px solid var(--panel-line);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.95rem;
+  box-shadow: var(--shadow-raise);
+  transition: transform var(--dur), border-color var(--dur), color var(--dur);
+}
+.transport-btn:hover{ border-color: var(--amber); color: var(--amber-bright); }
+.transport-btn:active{ transform: scale(.94); }
+.transport-btn.primary{
+  width: 60px; height: 60px;
+  font-size: 1.2rem;
+  background: linear-gradient(180deg, var(--amber-bright), var(--amber));
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.transport-btn.primary:hover{ color: var(--on-accent); filter: brightness(1.05); }
+
+.player-topline{
+  max-width: 420px;
+  margin: 0 auto 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.album-name-chip{
+  font-size: 0.68rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--cream-dim);
+}
+
+footer.site-footer{
+  text-align: center;
+  color: var(--cream-dim);
+  font-size: 0.68rem;
+  margin-top: 40px;
+  letter-spacing: .04em;
+}
+
+[hidden]{ display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="toast-region" aria-live="polite" role="status"></div>
+
+<div class="app">
+  <header class="masthead">
+    <span class="reel-mark" aria-hidden="true"><i class="fa-solid fa-compact-disc fa-spin" style="animation-duration:6s;"></i></span>
+    <h1>SPINDLE</h1>
+    <div class="masthead-right">
+      <div class="lang-switch" id="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang="ru" aria-pressed="false">RU</button>
+      </div>
+      <span class="tagline" data-i18n="appTagline">Build a reel. Press play.</span>
+    </div>
+  </header>
+
+  <!-- ============================= STUDIO MODE ============================= -->
+  <main id="studio">
+    <section class="rack-header" aria-label="Album settings">
+      <div>
+        <label class="field-label" for="album-title" data-i18n="albumTitleLabel">Album title</label>
+        <input class="text-input" id="album-title" type="text" value="Untitled Album" maxlength="80">
+      </div>
+      <nav class="rack-actions" aria-label="Album actions">
+        <button type="button" class="btn" id="btn-import">
+          <i class="fa-solid fa-file-import" aria-hidden="true"></i> <span data-i18n="importAlbum">Import album</span>
+        </button>
+        <input type="file" id="import-input" accept="application/json,.json" class="visually-hidden">
+        <button type="button" class="btn" id="btn-preview-player">
+          <i class="fa-solid fa-eye" aria-hidden="true"></i> <span data-i18n="previewPlayer">Preview player</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-export">
+          <i class="fa-solid fa-file-export" aria-hidden="true"></i> <span data-i18n="exportEnter">Export &amp; enter player mode</span>
+        </button>
+      </nav>
+
+      <details class="appearance-panel" id="appearance-details">
+        <summary><i class="fa-solid fa-palette" aria-hidden="true"></i> <span data-i18n="appearanceSummary">Theme &amp; visualizer</span></summary>
+        <div class="appearance-body">
+          <div>
+            <label class="field-label" id="theme-family-label" data-i18n="themeLabel">Theme</label>
+            <div class="theme-family-row" id="theme-family-row" role="group" aria-labelledby="theme-family-label"></div>
+          </div>
+          <div>
+            <label class="field-label" id="theme-variant-label" data-i18n="colorVariationLabel">Color variation</label>
+            <div class="variant-row" id="theme-variant-row" role="group" aria-labelledby="theme-variant-label"></div>
+          </div>
+          <div>
+            <label class="field-label" for="viz-style-select" data-i18n="vizStyleLabel">Visualizer style</label>
+            <select class="text-input" id="viz-style-select"></select>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="add-song-panel" aria-label="Add a track">
+      <h2 data-i18n="addTrackHeading">Add a track to the reel</h2>
+      <form id="add-song-form" novalidate>
+        <div class="form-grid">
+          <div>
+            <label class="field-label" for="input-name" data-i18n="trackNameLabel">Track name</label>
+            <input class="text-input" id="input-name" name="name" type="text" placeholder="e.g. Night Drive" data-i18n-placeholder="trackNamePlaceholder" required maxlength="80">
+          </div>
+          <div>
+            <label class="field-label" for="input-artist" data-i18n="artistLabel">Artist</label>
+            <input class="text-input" id="input-artist" name="artist" type="text" placeholder="e.g. The Frequencies" data-i18n-placeholder="artistPlaceholder" maxlength="80">
+          </div>
+          <div class="span-2">
+            <label class="field-label" for="input-audio" data-i18n="audioFileLabel">Audio file (required)</label>
+            <div class="file-drop">
+              <i class="fa-solid fa-waveform-lines" aria-hidden="true"></i>
+              <input id="input-audio" name="audio" type="file" accept="audio/*" required>
+            </div>
+          </div>
+          <div class="span-2">
+            <label class="field-label" for="input-image" data-i18n="coverImageLabel">Cover image (optional)</label>
+            <div class="file-drop">
+              <i class="fa-solid fa-image" aria-hidden="true"></i>
+              <input id="input-image" name="image" type="file" accept="image/*">
+            </div>
+          </div>
+        </div>
+        <div>
+          <button type="submit" class="btn btn-primary">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> <span data-i18n="addTrackBtn">Add track</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <section aria-label="Tracks in this album">
+      <div id="track-list" class="track-list"></div>
+    </section>
+  </main>
+
+  <!-- ============================= PLAYER MODE ============================= -->
+  <main id="player" hidden>
+    <div class="player-topline">
+      <button type="button" class="btn btn-ghost" id="btn-back-studio">
+        <i class="fa-solid fa-arrow-left" aria-hidden="true"></i> <span data-i18n="backToStudio">Back to studio</span>
+      </button>
+      <span class="album-name-chip" id="player-album-name">Untitled Album</span>
+    </div>
+
+    <div class="deck">
+      <div class="art-frame">
+        <img id="player-art" src="" alt="">
+      </div>
+
+      <canvas id="visualizer" width="360" height="46" aria-hidden="true"></canvas>
+      <div class="viz-picker">
+        <label for="viz-style-select-player" data-i18n="vizPickerLabel">Visualizer</label>
+        <select id="viz-style-select-player"></select>
+      </div>
+
+      <h2 class="now-playing-name" id="player-track-name">—</h2>
+      <p class="now-playing-artist" id="player-track-artist">—</p>
+
+      <div class="timeline">
+        <span class="time-label" id="time-current">0:00</span>
+        <input type="range" id="seek" min="0" max="100" step="0.1" value="0"
+               aria-label="Seek position in track" data-i18n-aria="seekAria">
+        <span class="time-label" id="time-duration">0:00</span>
+      </div>
+
+      <div class="transport" role="group" aria-label="Playback controls">
+        <button type="button" class="transport-btn" id="btn-prev" aria-label="Previous track" data-i18n-aria="prevAria">
+          <i class="fa-solid fa-backward-step" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="transport-btn primary" id="btn-playpause" aria-label="Play" data-i18n-aria="playAria">
+          <i class="fa-solid fa-play" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="transport-btn" id="btn-stop" aria-label="Stop" data-i18n-aria="stopAria">
+          <i class="fa-solid fa-stop" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="transport-btn" id="btn-next" aria-label="Next track" data-i18n-aria="nextAria">
+          <i class="fa-solid fa-forward-step" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer" data-i18n="footerText">SPINDLE — everything lives in your browser. Export often.</footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  /* ========================================================================
+     0. CONFIG & STATE
+     ======================================================================== */
+  const STORAGE_KEY = "spindle-album-v1";
+  const MAX_AUDIO_BYTES = 30 * 1024 * 1024; // 30MB soft ceiling per track
+  const MAX_IMAGE_BYTES = 8 * 1024 * 1024;  // 8MB soft ceiling per cover
+
+  const DEFAULT_ART = "data:image/svg+xml;utf8," + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+      <rect width="200" height="200" fill="#1e1c17"/>
+      <circle cx="100" cy="100" r="72" fill="none" stroke="#E8A33D" stroke-width="3"/>
+      <circle cx="100" cy="100" r="15" fill="#E8A33D"/>
+      <circle cx="62" cy="68" r="6" fill="#4FB3AB"/>
+      <circle cx="138" cy="68" r="6" fill="#4FB3AB"/>
+      <circle cx="100" cy="152" r="6" fill="#4FB3AB"/>
+    </svg>`
+  );
+
+  const THEME_STORAGE_KEY = "spindle-theme-v1";
+
+  // Each theme "family" ships with several color variations. Every variant is a
+  // full CSS custom-property palette applied straight onto :root at runtime.
+  const THEMES = {
+    tape: {
+      label: "Tape Deck",
+      variants: {
+        amber: { name: "Amber", vars: {
+          "--bg": "#131210", "--panel": "#1e1c17", "--panel-raised": "#262319",
+          "--panel-line": "rgba(232,163,61,0.14)", "--cream": "#ECE3D2", "--cream-dim": "#9c9483",
+          "--amber": "#E8A33D", "--amber-bright": "#FFC266", "--teal": "#4FB3AB", "--danger": "#D9634B",
+          "--on-accent": "#221a0c", "--glow-color": "rgba(232,163,61,0.05)", "--grain-opacity": "0.012",
+          "--viz-primary": "#E8A33D", "--viz-secondary": "#FFC266",
+        }},
+        teal: { name: "Teal", vars: {
+          "--bg": "#101615", "--panel": "#191f1d", "--panel-raised": "#212925",
+          "--panel-line": "rgba(79,179,171,0.16)", "--cream": "#E3EFEC", "--cream-dim": "#8FA6A1",
+          "--amber": "#4FB3AB", "--amber-bright": "#7FDCD2", "--teal": "#E8A33D", "--danger": "#D9634B",
+          "--on-accent": "#0d1a18", "--glow-color": "rgba(79,179,171,0.06)", "--grain-opacity": "0.012",
+          "--viz-primary": "#4FB3AB", "--viz-secondary": "#7FDCD2",
+        }},
+        crimson: { name: "Crimson", vars: {
+          "--bg": "#160f0f", "--panel": "#221715", "--panel-raised": "#2c1c19",
+          "--panel-line": "rgba(217,99,75,0.18)", "--cream": "#F1E4DC", "--cream-dim": "#A88F86",
+          "--amber": "#D9634B", "--amber-bright": "#FF8A6B", "--teal": "#E8B23D", "--danger": "#FF4D4D",
+          "--on-accent": "#210c09", "--glow-color": "rgba(217,99,75,0.06)", "--grain-opacity": "0.012",
+          "--viz-primary": "#D9634B", "--viz-secondary": "#FF8A6B",
+        }},
+      },
+    },
+    terminal: {
+      label: "Terminal",
+      variants: {
+        green: { name: "Phosphor", vars: {
+          "--bg": "#070a07", "--panel": "#0d130d", "--panel-raised": "#111c11",
+          "--panel-line": "rgba(74,250,154,0.16)", "--cream": "#CFEFD8", "--cream-dim": "#6E9C7C",
+          "--amber": "#4AFA9A", "--amber-bright": "#8CFFC1", "--teal": "#E8A33D", "--danger": "#FF5C5C",
+          "--on-accent": "#04140a", "--glow-color": "rgba(74,250,154,0.06)", "--grain-opacity": "0.02",
+          "--viz-primary": "#4AFA9A", "--viz-secondary": "#8CFFC1",
+        }},
+        amber: { name: "Amber CRT", vars: {
+          "--bg": "#0a0806", "--panel": "#141009", "--panel-raised": "#1c160c",
+          "--panel-line": "rgba(255,176,0,0.18)", "--cream": "#F5E3C4", "--cream-dim": "#9C8A66",
+          "--amber": "#FFB000", "--amber-bright": "#FFD166", "--teal": "#4FB3AB", "--danger": "#FF5C5C",
+          "--on-accent": "#1a1004", "--glow-color": "rgba(255,176,0,0.06)", "--grain-opacity": "0.02",
+          "--viz-primary": "#FFB000", "--viz-secondary": "#FFD166",
+        }},
+        mono: { name: "Monochrome", vars: {
+          "--bg": "#0a0a0a", "--panel": "#131313", "--panel-raised": "#1b1b1b",
+          "--panel-line": "rgba(232,232,232,0.14)", "--cream": "#E8E8E8", "--cream-dim": "#8f8f8f",
+          "--amber": "#E8E8E8", "--amber-bright": "#FFFFFF", "--teal": "#8FA6A1", "--danger": "#FF5C5C",
+          "--on-accent": "#0a0a0a", "--glow-color": "rgba(232,232,232,0.04)", "--grain-opacity": "0.018",
+          "--viz-primary": "#E8E8E8", "--viz-secondary": "#FFFFFF",
+        }},
+      },
+    },
+    vapor: {
+      label: "Vaporwave",
+      variants: {
+        sunset: { name: "Sunset", vars: {
+          "--bg": "#1a1030", "--panel": "#241542", "--panel-raised": "#2e1c52",
+          "--panel-line": "rgba(255,106,193,0.2)", "--cream": "#F4E9FF", "--cream-dim": "#B79ED6",
+          "--amber": "#FF6AC1", "--amber-bright": "#FF9AD8", "--teal": "#5EE7FF", "--danger": "#FF5C5C",
+          "--on-accent": "#240b1c", "--glow-color": "rgba(255,106,193,0.08)", "--grain-opacity": "0.02",
+          "--viz-primary": "#FF6AC1", "--viz-secondary": "#5EE7FF",
+        }},
+        dusk: { name: "Dusk", vars: {
+          "--bg": "#150E26", "--panel": "#1f1738", "--panel-raised": "#281f45",
+          "--panel-line": "rgba(181,123,255,0.2)", "--cream": "#EFE7FF", "--cream-dim": "#A79BC9",
+          "--amber": "#B57BFF", "--amber-bright": "#D3A9FF", "--teal": "#FF8FD8", "--danger": "#FF5C5C",
+          "--on-accent": "#1a0f2e", "--glow-color": "rgba(181,123,255,0.08)", "--grain-opacity": "0.02",
+          "--viz-primary": "#B57BFF", "--viz-secondary": "#FF8FD8",
+        }},
+        arcade: { name: "Arcade", vars: {
+          "--bg": "#0D0F1F", "--panel": "#131730", "--panel-raised": "#1a1f40",
+          "--panel-line": "rgba(76,224,255,0.2)", "--cream": "#E6FBFF", "--cream-dim": "#8FB4C2",
+          "--amber": "#4CE0FF", "--amber-bright": "#9BF0FF", "--teal": "#FF6AC1", "--danger": "#FF5C5C",
+          "--on-accent": "#031820", "--glow-color": "rgba(76,224,255,0.08)", "--grain-opacity": "0.02",
+          "--viz-primary": "#4CE0FF", "--viz-secondary": "#FF6AC1",
+        }},
+      },
+    },
+    daylight: {
+      label: "Daylight",
+      variants: {
+        cream: { name: "Cream", vars: {
+          "--bg": "#F3EFE6", "--panel": "#FFFFFF", "--panel-raised": "#F6F1E7",
+          "--panel-line": "rgba(43,38,32,0.12)", "--cream": "#2B2620", "--cream-dim": "#6b6155",
+          "--amber": "#C1652F", "--amber-bright": "#DE7C43", "--teal": "#2F8F86", "--danger": "#C1392B",
+          "--on-accent": "#FFF8EF", "--glow-color": "rgba(193,101,47,0.05)", "--grain-opacity": "0",
+          "--viz-primary": "#C1652F", "--viz-secondary": "#2F8F86",
+        }},
+        sand: { name: "Sand", vars: {
+          "--bg": "#EFE6D8", "--panel": "#FBF6EC", "--panel-raised": "#F1E9D9",
+          "--panel-line": "rgba(58,45,30,0.12)", "--cream": "#332A1D", "--cream-dim": "#75674f",
+          "--amber": "#A85D2E", "--amber-bright": "#C97A46", "--teal": "#4C7A6E", "--danger": "#B7402C",
+          "--on-accent": "#FFF3E6", "--glow-color": "rgba(168,93,46,0.05)", "--grain-opacity": "0",
+          "--viz-primary": "#A85D2E", "--viz-secondary": "#4C7A6E",
+        }},
+        mint: { name: "Mint", vars: {
+          "--bg": "#EAF3EE", "--panel": "#FBFEFC", "--panel-raised": "#EFF7F1",
+          "--panel-line": "rgba(24,54,40,0.1)", "--cream": "#193226", "--cream-dim": "#5d7d6d",
+          "--amber": "#2E7D5B", "--amber-bright": "#3FA073", "--teal": "#B0562E", "--danger": "#C1392B",
+          "--on-accent": "#EFFFF6", "--glow-color": "rgba(46,125,91,0.05)", "--grain-opacity": "0",
+          "--viz-primary": "#2E7D5B", "--viz-secondary": "#B0562E",
+        }},
+      },
+    },
+  };
+
+  const VIZ_PRESETS = [
+    { id: "bars", key: "vizBars" },
+    { id: "mirror", key: "vizMirror" },
+    { id: "wave", key: "vizWave" },
+    { id: "radial", key: "vizRadial" },
+    { id: "off", key: "vizOff" },
+  ];
+
+  /* ========================================================================
+     0b. LANGUAGE / TRANSLATIONS
+     ======================================================================== */
+  const LANG_STORAGE_KEY = "spindle-lang-v1";
+
+  const I18N = {
+    en: {
+      appTagline: "Build a reel. Press play.",
+      importAlbum: "Import album",
+      previewPlayer: "Preview player",
+      exportEnter: "Export & enter player mode",
+      albumTitleLabel: "Album title",
+      appearanceSummary: "Theme & visualizer",
+      themeLabel: "Theme",
+      colorVariationLabel: "Color variation",
+      vizStyleLabel: "Visualizer style",
+      vizBars: "Bars",
+      vizMirror: "Mirror bars",
+      vizWave: "Waveform",
+      vizRadial: "Radial",
+      vizOff: "Off",
+      addTrackHeading: "Add a track to the reel",
+      trackNameLabel: "Track name",
+      trackNamePlaceholder: "e.g. Night Drive",
+      artistLabel: "Artist",
+      artistPlaceholder: "e.g. The Frequencies",
+      audioFileLabel: "Audio file (required)",
+      coverImageLabel: "Cover image (optional)",
+      addTrackBtn: "Add track",
+      emptyStateText: "No tracks yet. Add your first one above to start building the reel.",
+      replaceCoverLabel: "Replace cover image",
+      replaceAudioLabel: "Replace audio file",
+      tempoLabel: "Tempo",
+      keepPitchLabel: "Keep original pitch (tempo-only change)",
+      reverbLabel: "Reverb",
+      previewAria: "Preview track",
+      pausePreviewAria: "Pause preview",
+      editTrackAria: "Edit track",
+      moveUpAria: "Move up",
+      moveDownAria: "Move down",
+      removeTrackAria: "Remove track",
+      backToStudio: "Back to studio",
+      seekAria: "Seek position in track",
+      prevAria: "Previous track",
+      playAria: "Play",
+      pauseAria: "Pause",
+      stopAria: "Stop",
+      nextAria: "Next track",
+      vizPickerLabel: "Visualizer",
+      footerText: "SPINDLE — everything lives in your browser. Export often.",
+      defaultAlbumTitle: "Untitled Album",
+      defaultTrackName: "Untitled track",
+      defaultArtist: "Unknown artist",
+      tempoWord: "tempo",
+      reverbWord: "reverb",
+      langLabel: "Language",
+      toastAutosaveFailed: "Auto-save skipped — your browser storage is full. Export your album to be safe.",
+      toastAddTrackFirst: "Add at least one track before exporting.",
+      toastExportSuccess: "Album exported.",
+      toastExportFailed: "Export failed: {{error}}",
+      toastImportFailed: "Import failed: {{error}}",
+      toastFileReadFailed: "Could not read that file.",
+      toastNoWebAudio: "This browser can't play audio with effects: {{error}}",
+      toastCorruptAudio: "Couldn't play this track — the audio file may be corrupted or unsupported.",
+      toastNoAudioFile: "This track has no audio file.",
+      toastPlaybackBlocked: "Playback was blocked by the browser. Try pressing play again.",
+      toastAddTrackFirst2: "Add a track first.",
+      toastChooseAudioFile: "Choose an audio file to add this track.",
+      toastAudioLarge: "That audio file is quite large and may not save reliably. Consider a smaller file.",
+      toastImageLarge: "That image is quite large and may not save reliably.",
+      toastTrackAdded: "Track added to the reel.",
+      toastAddTrackFailed: "Couldn't add that track: {{error}}",
+      toastTrackRemoved: "Track removed.",
+      toastCoverUpdated: "Cover image updated.",
+      toastAudioReplaced: "Audio file replaced.",
+      toastFileLoadFailed: "Couldn't load that file: {{error}}",
+      toastEnterPlayerFirst: "Add at least one track before entering player mode.",
+      toastInvalidAlbumFile: "This file doesn't look like a Spindle album.",
+    },
+    ru: {
+      appTagline: "Собери бобину. Нажми play.",
+      importAlbum: "Импорт альбома",
+      previewPlayer: "Просмотр плеера",
+      exportEnter: "Экспорт и режим плеера",
+      albumTitleLabel: "Название альбома",
+      appearanceSummary: "Тема и визуализатор",
+      themeLabel: "Тема",
+      colorVariationLabel: "Цветовой вариант",
+      vizStyleLabel: "Стиль визуализатора",
+      vizBars: "Столбцы",
+      vizMirror: "Зеркальные столбцы",
+      vizWave: "Осциллограф",
+      vizRadial: "Радиальный",
+      vizOff: "Выкл.",
+      addTrackHeading: "Добавить трек в альбом",
+      trackNameLabel: "Название трека",
+      trackNamePlaceholder: "например, Ночная поездка",
+      artistLabel: "Исполнитель",
+      artistPlaceholder: "например, The Frequencies",
+      audioFileLabel: "Аудиофайл (обязательно)",
+      coverImageLabel: "Обложка (необязательно)",
+      addTrackBtn: "Добавить трек",
+      emptyStateText: "Пока нет треков. Добавьте первый трек выше, чтобы начать собирать альбом.",
+      replaceCoverLabel: "Заменить обложку",
+      replaceAudioLabel: "Заменить аудиофайл",
+      tempoLabel: "Темп",
+      keepPitchLabel: "Сохранять высоту тона (менять только темп)",
+      reverbLabel: "Реверберация",
+      previewAria: "Прослушать трек",
+      pausePreviewAria: "Остановить прослушивание",
+      editTrackAria: "Редактировать трек",
+      moveUpAria: "Переместить вверх",
+      moveDownAria: "Переместить вниз",
+      removeTrackAria: "Удалить трек",
+      backToStudio: "Назад в студию",
+      seekAria: "Перемотка трека",
+      prevAria: "Предыдущий трек",
+      playAria: "Воспроизвести",
+      pauseAria: "Пауза",
+      stopAria: "Стоп",
+      nextAria: "Следующий трек",
+      vizPickerLabel: "Визуализатор",
+      footerText: "SPINDLE — всё хранится в вашем браузере. Не забывайте экспортировать альбом.",
+      defaultAlbumTitle: "Альбом без названия",
+      defaultTrackName: "Без названия",
+      defaultArtist: "Неизвестный исполнитель",
+      tempoWord: "темп",
+      reverbWord: "реверб",
+      langLabel: "Язык",
+      toastAutosaveFailed: "Автосохранение пропущено — хранилище браузера заполнено. Экспортируйте альбом, чтобы не потерять данные.",
+      toastAddTrackFirst: "Добавьте хотя бы один трек перед экспортом.",
+      toastExportSuccess: "Альбом экспортирован.",
+      toastExportFailed: "Не удалось экспортировать: {{error}}",
+      toastImportFailed: "Не удалось импортировать: {{error}}",
+      toastFileReadFailed: "Не удалось прочитать файл.",
+      toastNoWebAudio: "Этот браузер не поддерживает аудио с эффектами: {{error}}",
+      toastCorruptAudio: "Не удалось воспроизвести трек — файл повреждён или не поддерживается.",
+      toastNoAudioFile: "У этого трека нет аудиофайла.",
+      toastPlaybackBlocked: "Браузер заблокировал воспроизведение. Нажмите play ещё раз.",
+      toastAddTrackFirst2: "Сначала добавьте трек.",
+      toastChooseAudioFile: "Выберите аудиофайл, чтобы добавить трек.",
+      toastAudioLarge: "Этот аудиофайл довольно большой и может сохраниться ненадёжно. Попробуйте файл поменьше.",
+      toastImageLarge: "Это изображение довольно большое и может сохраниться ненадёжно.",
+      toastTrackAdded: "Трек добавлен в альбом.",
+      toastAddTrackFailed: "Не удалось добавить трек: {{error}}",
+      toastTrackRemoved: "Трек удалён.",
+      toastCoverUpdated: "Обложка обновлена.",
+      toastAudioReplaced: "Аудиофайл заменён.",
+      toastFileLoadFailed: "Не удалось загрузить файл: {{error}}",
+      toastEnterPlayerFirst: "Добавьте хотя бы один трек перед переходом в режим плеера.",
+      toastInvalidAlbumFile: "Этот файл не похож на альбом Spindle.",
+    },
+  };
+
+  let LANG = "en";
+
+  function t(key, vars) {
+    const dict = I18N[LANG] || I18N.en;
+    let str = dict[key] ?? I18N.en[key] ?? key;
+    if (vars) {
+      Object.entries(vars).forEach(([k, v]) => {
+        str = str.replace(new RegExp(`{{${k}}}`, "g"), v);
+      });
+    }
+    return str;
+  }
+
+  // Russian noun endings after a count need real plural rules (1 / 2–4 / 5+),
+  // unlike English's simple singular/plural split.
+  function ruPluralWord(n, one, few, many) {
+    const mod10 = n % 10, mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+    return many;
+  }
+
+  function importSuccessMessage(title, count) {
+    if (LANG === "ru") {
+      const word = ruPluralWord(count, "трек", "трека", "треков");
+      return `Импортирован альбом «${title}» (${count} ${word}).`;
+    }
+    return `Imported "${title}" (${count} track${count === 1 ? "" : "s"}).`;
+  }
+
+  /** @type {Array<{id:string,name:string,artist:string,image:string,audio:string,speed:number,reverb:number,duration:number,preservePitch:boolean}>} */
+  let songs = [];
+  let currentIndex = 0;
+  let previewingId = null;       // track id currently previewed from the studio list
+  let isSeeking = false;
+  const expandedIds = new Set(); // which track-edit panels are open, preserved across re-renders
+
+  // Web Audio graph (created lazily on first user gesture)
+  let audioCtx = null, audioEl = null, sourceNode = null;
+  let dryGain = null, wetGain = null, convolver = null, analyser = null;
+  let vizRafId = null;
+
+  // Appearance: theme family + color variation, and the active visualizer preset
+  let currentThemeKey = "tape";
+  let currentVariantKey = "amber";
+  let vizPreset = "bars";
+  let vizColors = { primary: "#E8A33D", secondary: "#FFC266" };
+
+  /* ========================================================================
+     1. DOM REFERENCES
+     ======================================================================== */
+  const $ = (sel, root = document) => root.querySelector(sel);
+
+  const els = {
+    toastRegion: $("#toast-region"),
+    studio: $("#studio"),
+    player: $("#player"),
+    albumTitle: $("#album-title"),
+    btnImport: $("#btn-import"),
+    importInput: $("#import-input"),
+    btnPreviewPlayer: $("#btn-preview-player"),
+    btnExport: $("#btn-export"),
+    addForm: $("#add-song-form"),
+    inputName: $("#input-name"),
+    inputArtist: $("#input-artist"),
+    inputAudio: $("#input-audio"),
+    inputImage: $("#input-image"),
+    trackList: $("#track-list"),
+    btnBackStudio: $("#btn-back-studio"),
+    playerAlbumName: $("#player-album-name"),
+    playerArt: $("#player-art"),
+    playerTrackName: $("#player-track-name"),
+    playerTrackArtist: $("#player-track-artist"),
+    timeCurrent: $("#time-current"),
+    timeDuration: $("#time-duration"),
+    seek: $("#seek"),
+    btnPrev: $("#btn-prev"),
+    btnPlayPause: $("#btn-playpause"),
+    btnStop: $("#btn-stop"),
+    btnNext: $("#btn-next"),
+    visualizer: $("#visualizer"),
+    appearanceDetails: $("#appearance-details"),
+    themeFamilyRow: $("#theme-family-row"),
+    themeVariantRow: $("#theme-variant-row"),
+    vizStyleSelect: $("#viz-style-select"),
+    vizStyleSelectPlayer: $("#viz-style-select-player"),
+    langSwitch: $("#lang-switch"),
+  };
+
+  /* ========================================================================
+     2. UTILITIES
+     ======================================================================== */
+  function uid() {
+    return (crypto.randomUUID ? crypto.randomUUID() : "id-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+
+  function formatTime(seconds) {
+    if (!isFinite(seconds) || seconds < 0) return "0:00";
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60).toString().padStart(2, "0");
+    return `${m}:${s}`;
+  }
+
+  function debounce(fn, wait) {
+    let t;
+    return (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => fn(...args), wait);
+    };
+  }
+
+  function showToast(message, type = "info") {
+    const el = document.createElement("div");
+    el.className = "toast" + (type === "error" ? " error" : "");
+    el.textContent = message;
+    els.toastRegion.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) { resolve(null); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Could not read file: " + file.name));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function getAudioDuration(dataUrl) {
+    return new Promise((resolve) => {
+      const probe = new Audio();
+      const timeout = setTimeout(() => resolve(0), 4000);
+      probe.preload = "metadata";
+      probe.addEventListener("loadedmetadata", () => {
+        clearTimeout(timeout);
+        resolve(probe.duration || 0);
+      });
+      probe.addEventListener("error", () => {
+        clearTimeout(timeout);
+        resolve(0);
+      });
+      probe.src = dataUrl;
+    });
+  }
+
+  function normalizeSong(raw) {
+    return {
+      id: raw.id || uid(),
+      name: raw.name || t("defaultTrackName"),
+      artist: raw.artist || t("defaultArtist"),
+      image: raw.image || DEFAULT_ART,
+      audio: raw.audio || "",
+      speed: typeof raw.speed === "number" && raw.speed > 0 ? raw.speed : 1,
+      reverb: typeof raw.reverb === "number" ? Math.min(1, Math.max(0, raw.reverb)) : 0,
+      duration: typeof raw.duration === "number" ? raw.duration : 0,
+      preservePitch: !!raw.preservePitch,
+    };
+  }
+
+  function slugify(str) {
+    return (str || "album").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "album";
+  }
+
+  /* ========================================================================
+     3. PERSISTENCE (localStorage auto-save + JSON export/import)
+     ======================================================================== */
+  function saveToStorage() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        title: els.albumTitle.value,
+        songs,
+      }));
+    } catch (err) {
+      console.error("Auto-save failed:", err);
+      showToast(t("toastAutosaveFailed"), "error");
+    }
+  }
+  const saveToStorageDebounced = debounce(saveToStorage, 400);
+
+  function loadFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.songs)) {
+        songs = data.songs.map(normalizeSong);
+        els.albumTitle.value = data.title || t("defaultAlbumTitle");
+      }
+    } catch (err) {
+      console.error("Could not restore saved album:", err);
+    }
+  }
+
+  function exportAlbum() {
+    if (songs.length === 0) {
+      showToast(t("toastAddTrackFirst"), "error");
+      return false;
+    }
+    try {
+      const payload = { title: els.albumTitle.value || t("defaultAlbumTitle"), songs };
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${slugify(els.albumTitle.value)}.spindle.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(t("toastExportSuccess"));
+      return true;
+    } catch (err) {
+      console.error(err);
+      showToast(t("toastExportFailed", { error: err.message }), "error");
+      return false;
+    }
+  }
+
+  function importAlbum(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data || !Array.isArray(data.songs)) {
+          throw new Error(t("toastInvalidAlbumFile"));
+        }
+        songs = data.songs.map(normalizeSong);
+        els.albumTitle.value = data.title || t("defaultAlbumTitle");
+        expandedIds.clear();
+        renderTrackList();
+        saveToStorage();
+        showToast(importSuccessMessage(data.title || t("defaultAlbumTitle"), songs.length));
+      } catch (err) {
+        console.error(err);
+        showToast(t("toastImportFailed", { error: err.message }), "error");
+      }
+    };
+    reader.onerror = () => showToast(t("toastFileReadFailed"), "error");
+    reader.readAsText(file);
+  }
+
+  /* ========================================================================
+     4. AUDIO ENGINE (Web Audio API — speed via playbackRate, reverb via
+        a synthetic convolver impulse response, mixed wet/dry)
+     ======================================================================== */
+  function createImpulseResponse(ctx, duration = 2.5, decay = 3) {
+    const rate = ctx.sampleRate;
+    const length = Math.max(1, Math.floor(rate * duration));
+    const impulse = ctx.createBuffer(2, length, rate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+    }
+    return impulse;
+  }
+
+  function ensureAudioGraph() {
+    if (audioCtx) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      audioEl = new Audio();
+      audioEl.crossOrigin = "anonymous";
+
+      sourceNode = audioCtx.createMediaElementSource(audioEl);
+      dryGain = audioCtx.createGain();
+      wetGain = audioCtx.createGain();
+      convolver = audioCtx.createConvolver();
+      convolver.buffer = createImpulseResponse(audioCtx);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+
+      sourceNode.connect(dryGain);
+      sourceNode.connect(convolver);
+      convolver.connect(wetGain);
+      dryGain.connect(analyser);
+      wetGain.connect(analyser);
+      analyser.connect(audioCtx.destination);
+
+      audioEl.addEventListener("timeupdate", onTimeUpdate);
+      audioEl.addEventListener("ended", onEnded);
+      audioEl.addEventListener("loadedmetadata", onLoadedMetadata);
+      audioEl.addEventListener("error", onAudioError);
+      audioEl.addEventListener("play", () => { setPlayIcon(true); startVisualizer(); });
+      audioEl.addEventListener("pause", () => { setPlayIcon(false); stopVisualizer(); });
+    } catch (err) {
+      console.error(err);
+      showToast(t("toastNoWebAudio", { error: err.message }), "error");
+    }
+  }
+
+  function applySongAudioSettings(song) {
+    if (!audioEl) return;
+    audioEl.playbackRate = song.speed || 1;
+    // "Keep original pitch" uses the browser's native tempo/pitch decoupling so the
+    // tempo control behaves like a real tempo changer instead of a tape vari-speed effect.
+    const preservePitch = !!song.preservePitch;
+    audioEl.preservesPitch = preservePitch;
+    audioEl.mozPreservesPitch = preservePitch;
+    audioEl.webkitPreservesPitch = preservePitch;
+    wetGain.gain.value = song.reverb || 0;
+    dryGain.gain.value = 1 - (song.reverb || 0) * 0.3;
+  }
+
+  function onAudioError() {
+    showToast(t("toastCorruptAudio"), "error");
+    setPlayIcon(false);
+    stopVisualizer();
+  }
+
+  function onLoadedMetadata() {
+    const dur = audioEl.duration || 0;
+    els.seek.max = dur || 0;
+    els.timeDuration.textContent = formatTime(dur);
+    if (songs[currentIndex]) songs[currentIndex].duration = dur;
+  }
+
+  function onTimeUpdate() {
+    if (isSeeking) return;
+    els.seek.value = audioEl.currentTime;
+    els.timeCurrent.textContent = formatTime(audioEl.currentTime);
+    updateSliderFill(els.seek);
+  }
+
+  function onEnded() {
+    if (songs.length > 1) {
+      goToTrack((currentIndex + 1) % songs.length, true);
+    } else {
+      stopPlayback();
+    }
+  }
+
+  /* ---- transport actions, usable from both Studio previews and Player ---- */
+  function loadSongIntoEngine(index) {
+    ensureAudioGraph();
+    if (!audioCtx) return;
+    const song = songs[index];
+    if (!song || !song.audio) {
+      showToast(t("toastNoAudioFile"), "error");
+      return;
+    }
+    currentIndex = index;
+    audioEl.src = song.audio;
+    applySongAudioSettings(song);
+    els.seek.value = 0;
+    els.timeCurrent.textContent = "0:00";
+    updatePlayerNowPlaying(song);
+  }
+
+  function playCurrent() {
+    ensureAudioGraph();
+    if (!audioCtx) return;
+    audioCtx.resume().then(() => {
+      audioEl.play().catch((err) => {
+        console.error(err);
+        showToast(t("toastPlaybackBlocked"), "error");
+      });
+    });
+  }
+
+  function goToTrack(index, autoplay) {
+    if (songs.length === 0) return;
+    const wasPlaying = autoplay || (audioEl && !audioEl.paused);
+    loadSongIntoEngine(index);
+    renderTrackList(); // refresh preview-icon highlight in studio
+    if (wasPlaying) playCurrent();
+  }
+
+  function togglePlayPause() {
+    if (songs.length === 0) {
+      showToast(t("toastAddTrackFirst2"), "error");
+      return;
+    }
+    ensureAudioGraph();
+    if (!audioCtx) return;
+    if (!audioEl.src) loadSongIntoEngine(currentIndex);
+    if (audioEl.paused) {
+      playCurrent();
+    } else {
+      audioEl.pause();
+    }
+  }
+
+  function stopPlayback() {
+    if (!audioEl) return;
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    els.seek.value = 0;
+    els.timeCurrent.textContent = "0:00";
+    updateSliderFill(els.seek);
+    previewingId = null;
+    renderTrackList();
+  }
+
+  function setPlayIcon(isPlaying) {
+    const icon = els.btnPlayPause.querySelector("i");
+    icon.className = isPlaying ? "fa-solid fa-pause" : "fa-solid fa-play";
+    els.btnPlayPause.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+  }
+
+  function updatePlayerNowPlaying(song) {
+    els.playerArt.src = song.image || DEFAULT_ART;
+    els.playerArt.alt = `Cover art for ${song.name}`;
+    els.playerTrackName.textContent = song.name;
+    els.playerTrackArtist.textContent = song.artist;
+    els.playerAlbumName.textContent = els.albumTitle.value || t("defaultAlbumTitle");
+  }
+
+  function updateSliderFill(input) {
+    const min = parseFloat(input.min) || 0;
+    const max = parseFloat(input.max) || 100;
+    const val = parseFloat(input.value) || 0;
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    input.style.background =
+      `linear-gradient(to right, var(--amber) 0%, var(--amber) ${pct}%, rgba(255,255,255,.08) ${pct}%, rgba(255,255,255,.08) 100%)`;
+  }
+
+  /* ---- visualizer: several drawing presets sharing one AnalyserNode ---- */
+  function drawBars(ctx2d, w, h, data, colors) {
+    const barCount = data.length;
+    const gap = 2;
+    const barWidth = (w - gap * (barCount - 1)) / barCount;
+    for (let i = 0; i < barCount; i++) {
+      const barHeight = Math.max(2, (data[i] / 255) * h);
+      const x = i * (barWidth + gap);
+      const grad = ctx2d.createLinearGradient(0, h, 0, h - barHeight);
+      grad.addColorStop(0, colors.primary);
+      grad.addColorStop(1, colors.secondary);
+      ctx2d.fillStyle = grad;
+      ctx2d.fillRect(x, h - barHeight, barWidth, barHeight);
+    }
+  }
+
+  function drawMirrorBars(ctx2d, w, h, data, colors) {
+    const barCount = data.length;
+    const gap = 2;
+    const barWidth = (w - gap * (barCount - 1)) / barCount;
+    const mid = h / 2;
+    for (let i = 0; i < barCount; i++) {
+      const amp = Math.max(1, (data[i] / 255) * mid);
+      const x = i * (barWidth + gap);
+      const grad = ctx2d.createLinearGradient(0, mid - amp, 0, mid + amp);
+      grad.addColorStop(0, colors.secondary);
+      grad.addColorStop(0.5, colors.primary);
+      grad.addColorStop(1, colors.secondary);
+      ctx2d.fillStyle = grad;
+      ctx2d.fillRect(x, mid - amp, barWidth, amp * 2);
+    }
+  }
+
+  function drawWaveform(ctx2d, w, h, data, colors) {
+    ctx2d.lineWidth = 2;
+    ctx2d.strokeStyle = colors.primary;
+    ctx2d.beginPath();
+    const sliceWidth = w / data.length;
+    let x = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i] / 128.0; // 0..2, 1 = silence
+      const y = (v * h) / 2;
+      if (i === 0) ctx2d.moveTo(x, y); else ctx2d.lineTo(x, y);
+      x += sliceWidth;
+    }
+    ctx2d.stroke();
+  }
+
+  function drawRadial(ctx2d, w, h, data, colors) {
+    const cx = w / 2, cy = h / 2;
+    const baseR = Math.min(w, h) * 0.18;
+    const maxLen = Math.min(w, h) * 0.42;
+    const barCount = data.length;
+    for (let i = 0; i < barCount; i++) {
+      const amp = (data[i] / 255) * maxLen;
+      const angle = (i / barCount) * Math.PI * 2;
+      const x1 = cx + Math.cos(angle) * baseR, y1 = cy + Math.sin(angle) * baseR;
+      const x2 = cx + Math.cos(angle) * (baseR + amp), y2 = cy + Math.sin(angle) * (baseR + amp);
+      ctx2d.strokeStyle = i % 2 === 0 ? colors.primary : colors.secondary;
+      ctx2d.lineWidth = 2;
+      ctx2d.beginPath();
+      ctx2d.moveTo(x1, y1);
+      ctx2d.lineTo(x2, y2);
+      ctx2d.stroke();
+    }
+  }
+
+  function startVisualizer() {
+    if (vizRafId || !analyser) return;
+    const ctx2d = els.visualizer.getContext("2d");
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    const timeData = new Uint8Array(analyser.frequencyBinCount);
+    const draw = () => {
+      vizRafId = requestAnimationFrame(draw);
+      const w = els.visualizer.width, h = els.visualizer.height;
+      ctx2d.clearRect(0, 0, w, h);
+      if (vizPreset === "off") return;
+      if (vizPreset === "wave") {
+        analyser.getByteTimeDomainData(timeData);
+        drawWaveform(ctx2d, w, h, timeData, vizColors);
+      } else if (vizPreset === "mirror") {
+        analyser.getByteFrequencyData(freqData);
+        drawMirrorBars(ctx2d, w, h, freqData, vizColors);
+      } else if (vizPreset === "radial") {
+        analyser.getByteFrequencyData(freqData);
+        drawRadial(ctx2d, w, h, freqData, vizColors);
+      } else {
+        analyser.getByteFrequencyData(freqData);
+        drawBars(ctx2d, w, h, freqData, vizColors);
+      }
+    };
+    draw();
+  }
+
+  function stopVisualizer() {
+    if (vizRafId) cancelAnimationFrame(vizRafId);
+    vizRafId = null;
+    const ctx2d = els.visualizer.getContext("2d");
+    ctx2d.clearRect(0, 0, els.visualizer.width, els.visualizer.height);
+  }
+
+  function updateCanvasSizeForPreset() {
+    const tall = vizPreset === "radial";
+    els.visualizer.classList.toggle("viz-tall", tall);
+    const newHeight = tall ? 160 : 46;
+    if (els.visualizer.height !== newHeight) els.visualizer.height = newHeight;
+  }
+
+  /* ========================================================================
+     5. RENDERING — track list ("channel strips")
+     ======================================================================== */
+  function renderTrackList() {
+    if (songs.length === 0) {
+      els.trackList.innerHTML = `
+        <div class="empty-state">
+          <i class="fa-solid fa-record-vinyl" aria-hidden="true"></i>
+          ${t("emptyStateText")}
+        </div>`;
+      return;
+    }
+
+    els.trackList.innerHTML = songs.map((song, index) => {
+      const expanded = expandedIds.has(song.id);
+      const isPreviewing = previewingId === song.id && audioEl && !audioEl.paused;
+      return `
+      <article class="track" data-id="${song.id}">
+        <div class="track-row">
+          <img class="track-thumb" src="${song.image || DEFAULT_ART}" alt="">
+          <div class="track-meta">
+            <div class="track-name">${escapeHtml(song.name)}</div>
+            <div class="track-artist">${escapeHtml(song.artist)}</div>
+            <div class="track-tags">${song.speed.toFixed(2)}× ${t("tempoWord")} · ${Math.round(song.reverb * 100)}% ${t("reverbWord")}</div>
+          </div>
+          <div class="track-controls">
+            <button type="button" class="icon-btn${isPreviewing ? " is-active" : ""}" data-action="preview" aria-label="${isPreviewing ? t("pausePreviewAria") : t("previewAria")}">
+              <i class="fa-solid ${isPreviewing ? "fa-pause" : "fa-play"}" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" data-action="toggle-edit" aria-label="${t("editTrackAria")}" aria-expanded="${expanded}">
+              <i class="fa-solid fa-pen" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" data-action="move-up" aria-label="${t("moveUpAria")}" ${index === 0 ? "disabled" : ""}>
+              <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" data-action="move-down" aria-label="${t("moveDownAria")}" ${index === songs.length - 1 ? "disabled" : ""}>
+              <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="icon-btn" data-action="remove" aria-label="${t("removeTrackAria")}">
+              <i class="fa-solid fa-trash" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+        <div class="track-edit" ${expanded ? "" : "hidden"}>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="name-${song.id}">${t("trackNameLabel")}</label>
+              <input class="text-input" id="name-${song.id}" data-field="name" type="text" value="${escapeHtml(song.name)}" maxlength="80">
+            </div>
+            <div>
+              <label class="field-label" for="artist-${song.id}">${t("artistLabel")}</label>
+              <input class="text-input" id="artist-${song.id}" data-field="artist" type="text" value="${escapeHtml(song.artist)}" maxlength="80">
+            </div>
+            <div class="span-2">
+              <label class="field-label" for="image-${song.id}">${t("replaceCoverLabel")}</label>
+              <div class="file-drop">
+                <i class="fa-solid fa-image" aria-hidden="true"></i>
+                <input id="image-${song.id}" data-field="image" type="file" accept="image/*">
+              </div>
+            </div>
+            <div class="span-2">
+              <label class="field-label" for="audio-${song.id}">${t("replaceAudioLabel")}</label>
+              <div class="file-drop">
+                <i class="fa-solid fa-waveform-lines" aria-hidden="true"></i>
+                <input id="audio-${song.id}" data-field="audio" type="file" accept="audio/*">
+              </div>
+            </div>
+          </div>
+          <div class="fader">
+            <span class="fader-label">
+              <span>${t("tempoLabel")}</span>
+              <output data-readout="speed">${song.speed.toFixed(2)}×</output>
+            </span>
+            <input type="range" data-field="speed" min="0.5" max="2" step="0.05" value="${song.speed}" aria-label="${t("tempoLabel")}">
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" data-field="preservePitch" ${song.preservePitch ? "checked" : ""}>
+            <span>${t("keepPitchLabel")}</span>
+          </label>
+          <div class="fader">
+            <span class="fader-label">
+              <span>${t("reverbLabel")}</span>
+              <output data-readout="reverb">${Math.round(song.reverb * 100)}%</output>
+            </span>
+            <input type="range" data-field="reverb" min="0" max="1" step="0.05" value="${song.reverb}" aria-label="${t("reverbLabel")}">
+          </div>
+        </div>
+      </article>`;
+    }).join("");
+
+    // Initialize fill color + readouts on every fader now in the DOM
+    els.trackList.querySelectorAll('input[type=range]').forEach(updateSliderFill);
+  }
+
+  /* ========================================================================
+     5b. APPEARANCE — theme families, color variations, visualizer presets
+     ======================================================================== */
+  function saveThemeToStorage() {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({
+        theme: currentThemeKey,
+        variant: currentVariantKey,
+        vizPreset,
+      }));
+    } catch (err) {
+      console.error("Could not save appearance preference:", err);
+    }
+  }
+
+  function loadThemeFromStorage() {
+    try {
+      const raw = localStorage.getItem(THEME_STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data && THEMES[data.theme] && THEMES[data.theme].variants[data.variant]) {
+        currentThemeKey = data.theme;
+        currentVariantKey = data.variant;
+      }
+      if (data && VIZ_PRESETS.some((p) => p.id === data.vizPreset)) {
+        vizPreset = data.vizPreset;
+      }
+    } catch (err) {
+      console.error("Could not restore appearance preference:", err);
+    }
+  }
+
+  function applyTheme(themeKey, variantKey, options = {}) {
+    const theme = THEMES[themeKey];
+    if (!theme) return;
+    const variant = theme.variants[variantKey] || Object.values(theme.variants)[0];
+    Object.entries(variant.vars).forEach(([prop, value]) => {
+      document.documentElement.style.setProperty(prop, value);
+    });
+    vizColors = { primary: variant.vars["--viz-primary"], secondary: variant.vars["--viz-secondary"] };
+    currentThemeKey = themeKey;
+    currentVariantKey = variantKey in theme.variants ? variantKey : Object.keys(theme.variants)[0];
+    renderAppearancePanel();
+    if (options.persist !== false) saveThemeToStorage();
+  }
+
+  function renderAppearancePanel() {
+    // Theme family buttons
+    els.themeFamilyRow.innerHTML = Object.entries(THEMES).map(([key, theme]) => `
+      <button type="button" class="theme-family-btn" data-theme="${key}"
+        aria-pressed="${key === currentThemeKey}">${escapeHtml(theme.label)}</button>
+    `).join("");
+
+    // Color-variation swatches for the currently selected family
+    const activeTheme = THEMES[currentThemeKey];
+    els.themeVariantRow.innerHTML = Object.entries(activeTheme.variants).map(([key, variant]) => `
+      <div class="variant-cell">
+        <button type="button" class="variant-swatch" data-variant="${key}"
+          aria-pressed="${key === currentVariantKey}"
+          aria-label="${escapeHtml(variant.name)}"
+          style="background: linear-gradient(135deg, ${variant.vars["--amber"]} 50%, ${variant.vars["--bg"]} 50%);">
+        </button>
+        <span class="variant-name">${escapeHtml(variant.name)}</span>
+      </div>
+    `).join("");
+  }
+
+  function populateVizSelects() {
+    const optionsHtml = VIZ_PRESETS.map((p) => `<option value="${p.id}">${escapeHtml(t(p.key))}</option>`).join("");
+    els.vizStyleSelect.innerHTML = optionsHtml;
+    els.vizStyleSelectPlayer.innerHTML = optionsHtml;
+    els.vizStyleSelect.value = vizPreset;
+    els.vizStyleSelectPlayer.value = vizPreset;
+  }
+
+  function setVizPreset(newPreset) {
+    vizPreset = newPreset;
+    els.vizStyleSelect.value = vizPreset;
+    els.vizStyleSelectPlayer.value = vizPreset;
+    updateCanvasSizeForPreset();
+    saveThemeToStorage();
+  }
+
+  els.themeFamilyRow.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-theme]");
+    if (!btn) return;
+    const themeKey = btn.dataset.theme;
+    const firstVariant = Object.keys(THEMES[themeKey].variants)[0];
+    applyTheme(themeKey, firstVariant);
+  });
+
+  els.themeVariantRow.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-variant]");
+    if (!btn) return;
+    applyTheme(currentThemeKey, btn.dataset.variant);
+  });
+
+  els.vizStyleSelect.addEventListener("change", () => setVizPreset(els.vizStyleSelect.value));
+  els.vizStyleSelectPlayer.addEventListener("change", () => setVizPreset(els.vizStyleSelectPlayer.value));
+
+  /* ========================================================================
+     5c. LANGUAGE — English / Russian
+     ======================================================================== */
+  function loadLangFromStorage() {
+    try {
+      const saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved && I18N[saved]) LANG = saved;
+    } catch (err) {
+      console.error("Could not restore language preference:", err);
+    }
+  }
+
+  function saveLangToStorage() {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, LANG);
+    } catch (err) {
+      console.error("Could not save language preference:", err);
+    }
+  }
+
+  function applyStaticTranslations() {
+    document.documentElement.lang = LANG;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      el.setAttribute("aria-label", t(el.dataset.i18nAria));
+    });
+
+    // If the album title / player name are still showing a default (untouched by the
+    // user) in the *other* language, swap them to the new language's default too.
+    const otherDefaults = [I18N.en.defaultAlbumTitle, I18N.ru.defaultAlbumTitle];
+    if (otherDefaults.includes(els.albumTitle.value.trim()) || els.albumTitle.value.trim() === "") {
+      els.albumTitle.value = t("defaultAlbumTitle");
+    }
+    els.playerAlbumName.textContent = els.albumTitle.value || t("defaultAlbumTitle");
+  }
+
+  function setLanguage(lang) {
+    if (!I18N[lang] || lang === LANG) {
+      // still refresh pressed-state in case this was called redundantly
+    }
+    LANG = I18N[lang] ? lang : "en";
+    els.langSwitch.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === LANG));
+    });
+    applyStaticTranslations();
+    populateVizSelects();
+    renderAppearancePanel();
+    renderTrackList();
+    saveLangToStorage();
+  }
+
+  els.langSwitch.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-lang]");
+    if (!btn) return;
+    setLanguage(btn.dataset.lang);
+  });
+
+  /* ========================================================================
+     6. EVENT HANDLERS — Add track form
+     ======================================================================== */
+  els.addForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const audioFile = els.inputAudio.files[0];
+    const imageFile = els.inputImage.files[0];
+
+    if (!audioFile) {
+      showToast(t("toastChooseAudioFile"), "error");
+      return;
+    }
+    if (audioFile.size > MAX_AUDIO_BYTES) {
+      showToast(t("toastAudioLarge"), "error");
+    }
+    if (imageFile && imageFile.size > MAX_IMAGE_BYTES) {
+      showToast(t("toastImageLarge"), "error");
+    }
+
+    const submitBtn = els.addForm.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      const [audioData, imageData] = await Promise.all([
+        readFileAsDataURL(audioFile),
+        readFileAsDataURL(imageFile),
+      ]);
+      const duration = await getAudioDuration(audioData);
+
+      songs.push(normalizeSong({
+        name: els.inputName.value.trim() || audioFile.name.replace(/\.[^.]+$/, ""),
+        artist: els.inputArtist.value.trim(),
+        image: imageData || DEFAULT_ART,
+        audio: audioData,
+        speed: 1,
+        reverb: 0,
+        duration,
+      }));
+
+      renderTrackList();
+      saveToStorage();
+      els.addForm.reset();
+      showToast(t("toastTrackAdded"));
+    } catch (err) {
+      console.error(err);
+      showToast(t("toastAddTrackFailed", { error: err.message }), "error");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  /* ========================================================================
+     7. EVENT HANDLERS — Track list (delegated: structural + live edits)
+     ======================================================================== */
+  els.trackList.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    const article = e.target.closest(".track");
+    const id = article?.dataset.id;
+    const index = songs.findIndex((s) => s.id === id);
+    if (index === -1) return;
+
+    switch (btn.dataset.action) {
+      case "preview": {
+        const song = songs[index];
+        if (previewingId === song.id && audioEl && !audioEl.paused) {
+          audioEl.pause();
+        } else {
+          previewingId = song.id;
+          goToTrack(index, true);
+        }
+        break;
+      }
+      case "toggle-edit": {
+        if (expandedIds.has(id)) expandedIds.delete(id); else expandedIds.add(id);
+        renderTrackList();
+        break;
+      }
+      case "move-up": {
+        if (index === 0) return;
+        [songs[index - 1], songs[index]] = [songs[index], songs[index - 1]];
+        renderTrackList();
+        saveToStorage();
+        break;
+      }
+      case "move-down": {
+        if (index === songs.length - 1) return;
+        [songs[index + 1], songs[index]] = [songs[index], songs[index + 1]];
+        renderTrackList();
+        saveToStorage();
+        break;
+      }
+      case "remove": {
+        const wasPlayingRemoved = previewingId === id;
+        songs.splice(index, 1);
+        expandedIds.delete(id);
+        if (wasPlayingRemoved) stopPlayback();
+        if (songs.length === 0) currentIndex = 0;
+        else if (currentIndex >= songs.length) currentIndex = songs.length - 1;
+        renderTrackList();
+        saveToStorage();
+        showToast(t("toastTrackRemoved"));
+        break;
+      }
+    }
+  });
+
+  // Live text edits (name/artist) — update model + the compact header without a full re-render,
+  // so the input never loses focus mid-keystroke.
+  els.trackList.addEventListener("input", (e) => {
+    const target = e.target;
+    const article = e.target.closest(".track");
+    if (!article) return;
+    const id = article.dataset.id;
+    const song = songs.find((s) => s.id === id);
+    if (!song) return;
+
+    if (target.dataset.field === "name") {
+      song.name = target.value;
+      article.querySelector(".track-name").textContent = song.name || t("defaultTrackName");
+      saveToStorageDebounced();
+    } else if (target.dataset.field === "artist") {
+      song.artist = target.value;
+      article.querySelector(".track-artist").textContent = song.artist || t("defaultArtist");
+      saveToStorageDebounced();
+    } else if (target.dataset.field === "speed") {
+      song.speed = parseFloat(target.value);
+      article.querySelector('[data-readout="speed"]').textContent = song.speed.toFixed(2) + "×";
+      article.querySelector(".track-tags").textContent =
+        `${song.speed.toFixed(2)}× ${t("tempoWord")} · ${Math.round(song.reverb * 100)}% ${t("reverbWord")}`;
+      updateSliderFill(target);
+      if (currentIndex === songs.indexOf(song) && audioEl) applySongAudioSettings(song);
+      saveToStorageDebounced();
+    } else if (target.dataset.field === "reverb") {
+      song.reverb = parseFloat(target.value);
+      article.querySelector('[data-readout="reverb"]').textContent = Math.round(song.reverb * 100) + "%";
+      article.querySelector(".track-tags").textContent =
+        `${song.speed.toFixed(2)}× ${t("tempoWord")} · ${Math.round(song.reverb * 100)}% ${t("reverbWord")}`;
+      updateSliderFill(target);
+      if (currentIndex === songs.indexOf(song) && audioEl) applySongAudioSettings(song);
+      saveToStorageDebounced();
+    } else if (target.dataset.field === "preservePitch") {
+      song.preservePitch = target.checked;
+      if (currentIndex === songs.indexOf(song) && audioEl) applySongAudioSettings(song);
+      saveToStorageDebounced();
+    }
+  });
+
+  // File replacement (image/audio) inside an edit panel
+  els.trackList.addEventListener("change", async (e) => {
+    const target = e.target;
+    if (target.type !== "file") return;
+    const article = e.target.closest(".track");
+    if (!article) return;
+    const id = article.dataset.id;
+    const song = songs.find((s) => s.id === id);
+    if (!song) return;
+    const file = target.files[0];
+    if (!file) return;
+
+    try {
+      const dataUrl = await readFileAsDataURL(file);
+      if (target.dataset.field === "image") {
+        song.image = dataUrl;
+        article.querySelector(".track-thumb").src = dataUrl;
+        showToast(t("toastCoverUpdated"));
+      } else if (target.dataset.field === "audio") {
+        song.audio = dataUrl;
+        song.duration = await getAudioDuration(dataUrl);
+        showToast(t("toastAudioReplaced"));
+      }
+      saveToStorage();
+    } catch (err) {
+      console.error(err);
+      showToast(t("toastFileLoadFailed", { error: err.message }), "error");
+    }
+  });
+
+  /* ========================================================================
+     8. EVENT HANDLERS — Album-level actions & mode switching
+     ======================================================================== */
+  els.albumTitle.addEventListener("input", () => {
+    els.playerAlbumName.textContent = els.albumTitle.value || t("defaultAlbumTitle");
+    saveToStorageDebounced();
+  });
+
+  els.btnImport.addEventListener("click", () => els.importInput.click());
+  els.importInput.addEventListener("change", () => {
+    const file = els.importInput.files[0];
+    if (file) importAlbum(file);
+    els.importInput.value = "";
+  });
+
+  function enterPlayerMode() {
+    if (songs.length === 0) {
+      showToast(t("toastEnterPlayerFirst"), "error");
+      return;
+    }
+    els.studio.hidden = true;
+    els.player.hidden = false;
+    els.playerAlbumName.textContent = els.albumTitle.value || t("defaultAlbumTitle");
+    if (currentIndex >= songs.length) currentIndex = 0;
+    loadSongIntoEngine(currentIndex);
+  }
+
+  function backToStudio() {
+    if (audioEl && !audioEl.paused) audioEl.pause();
+    els.player.hidden = true;
+    els.studio.hidden = false;
+    renderTrackList();
+  }
+
+  els.btnPreviewPlayer.addEventListener("click", enterPlayerMode);
+  els.btnExport.addEventListener("click", () => {
+    if (exportAlbum()) enterPlayerMode();
+  });
+  els.btnBackStudio.addEventListener("click", backToStudio);
+
+  /* ========================================================================
+     9. EVENT HANDLERS — Player transport
+     ======================================================================== */
+  els.btnPlayPause.addEventListener("click", togglePlayPause);
+  els.btnStop.addEventListener("click", stopPlayback);
+  els.btnPrev.addEventListener("click", () => {
+    if (songs.length === 0) return;
+    goToTrack((currentIndex - 1 + songs.length) % songs.length, !audioEl.paused);
+  });
+  els.btnNext.addEventListener("click", () => {
+    if (songs.length === 0) return;
+    goToTrack((currentIndex + 1) % songs.length, !audioEl.paused);
+  });
+
+  els.seek.addEventListener("input", () => {
+    isSeeking = true;
+    els.timeCurrent.textContent = formatTime(parseFloat(els.seek.value));
+    updateSliderFill(els.seek);
+  });
+  els.seek.addEventListener("change", () => {
+    if (audioEl) audioEl.currentTime = parseFloat(els.seek.value);
+    isSeeking = false;
+  });
+
+  /* ========================================================================
+     10. INIT
+     ======================================================================== */
+  function init() {
+    loadLangFromStorage();
+    loadFromStorage();
+    loadThemeFromStorage();
+    applyTheme(currentThemeKey, currentVariantKey, { persist: false });
+    populateVizSelects();
+    updateCanvasSizeForPreset();
+    applyStaticTranslations();
+    els.langSwitch.querySelectorAll(".lang-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lang === LANG));
+    });
+    renderTrackList();
+    updateSliderFill(els.seek);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
